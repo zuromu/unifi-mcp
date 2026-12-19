@@ -13,6 +13,7 @@ import logging
 import re
 import time
 from typing import Any, Awaitable, Callable
+from uuid import UUID
 
 import aiohttp
 from uiprotect import ProtectApiClient
@@ -99,6 +100,53 @@ _FORBIDDEN_HINT = (
 # requesting data from <host>", ``_raise_for_status`` raises status failures
 # quoting the absolute request URL.
 _SDK_REQUEST_METHODS = ("request", "_raise_for_status")
+
+# uiprotect 16 types this optional device field as a UUID, but some Protect
+# releases report a value that is not one (an Intercom Viewer does), and the
+# SDK fails the whole bootstrap parse on it. Dropping the value keeps the
+# device, with the field left at its default.
+_OPTIONAL_UUID_FIELD = "anonymousDeviceId"
+
+
+def tolerate_unparseable_anonymous_device_ids(client: ProtectApiClient) -> None:
+    """Keep one malformed optional device field from failing the whole bootstrap."""
+    request_obj = getattr(client, "api_request_obj", None)
+    if request_obj is None:
+        return
+
+    async def tolerant_request_obj(url: str, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        data = await request_obj(url, *args, **kwargs)
+        if url == "bootstrap":
+            _drop_unparseable_uuid_fields(data)
+        return data
+
+    client.api_request_obj = tolerant_request_obj  # type: ignore[method-assign]
+
+
+def _drop_unparseable_uuid_fields(value: Any) -> None:
+    """Remove every ``anonymousDeviceId`` the SDK cannot parse as a UUID, in place."""
+    if isinstance(value, dict):
+        for key in list(value):
+            item = value[key]
+            if key == _OPTIONAL_UUID_FIELD and not _is_uuid(item):
+                del value[key]
+            else:
+                _drop_unparseable_uuid_fields(item)
+    elif isinstance(value, list):
+        for item in value:
+            _drop_unparseable_uuid_fields(item)
+
+
+def _is_uuid(value: Any) -> bool:
+    """Whether the SDK's UUID type accepts ``value``; ``None`` is allowed."""
+    if value is None:
+        return True
+    try:
+        UUID(str(value))
+    except ValueError:
+        return False
+    return True
+
 
 # A blank login tells the console nothing, and some answer it with 403.
 _NO_CREDENTIALS = "no UniFi Protect credentials are configured; set a username and password, or an API key."
@@ -445,6 +493,7 @@ class ProtectConnectionManager:
         # Tools return the SDK's error text to callers; keep the controller's
         # address out of it and keep the path, the status and the class.
         strip_origins_from_methods(client, _SDK_REQUEST_METHODS, (self.host,), on_error=_hint_forbidden)
+        tolerate_unparseable_anonymous_device_ids(client)
         self._confirm_before_sdk_login(client)
         # update() authenticates + fetches the full bootstrap (NVR, cameras, etc.)
         try:
