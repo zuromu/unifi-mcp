@@ -15,7 +15,7 @@ import asyncio
 import logging
 import weakref
 from dataclasses import replace
-from typing import Any, Awaitable, Callable, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Collection, Dict, List, Optional
 
 from aiounifi.errors import RequestError
 from aiounifi.models.api import ApiRequest
@@ -63,6 +63,10 @@ _DEVICE_WRITE_LOCKS: "weakref.WeakKeyDictionary[Any, Dict[str, asyncio.Lock]]" =
 # stays under the 30 seconds a relayed call is allowed.
 LINK_SETTLE_DELAYS_SECONDS = (*READBACK_SETTLE_DELAYS_SECONDS, 2.0, 3.0, 5.0, 5.0, 4.0)
 _REMOVED, _PRESENT = "removed", "present"
+# A key a written entry replaces away. A separate object, not a string like
+# _REMOVED: the keys it marks carry stored values, and a port named "removed"
+# must not read as gone.
+_ABSENT = object()
 
 
 def _pinned_link(settings: Dict[str, Any]) -> Optional[tuple[Any, Any]]:
@@ -515,11 +519,23 @@ class SwitchManager:
         return {**plan, "merged": merged, "profile_expanded_ports": expanded}
 
     @staticmethod
-    def _requested_state(plan: Dict[str, Any]) -> Dict[str, Any]:
-        """What :meth:`_override_state` reads once the write has fully applied."""
+    def _requested_state(plan: Dict[str, Any], before: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """What :meth:`_override_state` reads once the write has fully applied.
+
+        A written entry replaces the port's whole override, so every stored key
+        it leaves out is expected gone. Without that, a write whose sent values
+        already match is verified against the record from before it, and a
+        removal is never reported.
+        """
+        stored = {e.get("port_idx"): e for e in (before or {}).get("port_overrides") or [] if isinstance(e, dict)}
         requested: Dict[str, Any] = {f"port_overrides[{port}]": _REMOVED for port in plan["removed_ports"]}
         for port, entry in _written_entries(plan).items():
             requested |= {f"port_overrides[{port}].{k}": v for k, v in entry.items() if k != "port_idx"}
+            requested |= {
+                f"port_overrides[{port}].{k}": _ABSENT
+                for k in stored.get(port, {})
+                if k != "port_idx" and k not in entry
+            }
             pinned = _pinned_link(entry)
             if pinned is not None and pinned[0] is not None:
                 requested[f"port_table[{port}].speed"] = pinned[0]
@@ -549,7 +565,11 @@ class SwitchManager:
 
     @staticmethod
     def _override_state(
-        device: Optional[Dict[str, Any]], plan: Dict[str, Any], *, links_reported: bool = True
+        device: Optional[Dict[str, Any]],
+        plan: Dict[str, Any],
+        *,
+        links_reported: bool = True,
+        absent: Collection[str] = (),
     ) -> Dict[str, Any]:
         """The written ports' stored overrides and live link speeds, flattened for ``verify_write``.
 
@@ -557,7 +577,8 @@ class SwitchManager:
         ``port_overrides[<port>]`` (``removed``/``present``) for a removed
         port, and ``port_table[<port>].speed`` for a port whose link is up,
         left out when the port table is not the switch's report
-        (:meth:`_reports_links`).
+        (:meth:`_reports_links`). ``absent`` names the keys the write removes:
+        one still stored keeps its value, one that is gone reads as the marker.
         """
         device = device or {}
         stored = {e.get("port_idx"): e for e in device.get("port_overrides") or [] if isinstance(e, dict)}
@@ -570,13 +591,15 @@ class SwitchManager:
             link = links.get(port, {})
             if links_reported and link.get("up") and "speed" in link:
                 state[f"port_table[{port}].speed"] = link["speed"]
+        state |= {key: _ABSENT for key in absent if key not in state}
         return state
 
     async def _verify_overrides(
         self, device_mac: str, before: Dict[str, Any], plan: Dict[str, Any]
     ) -> WriteVerificationResult:
         """Read the switch back until it shows the write, and classify what it stored and how its links came up."""
-        requested = self._requested_state(plan)
+        requested = self._requested_state(plan, before)
+        absent_keys = {key for key, wanted in requested.items() if wanted is _ABSENT}
         link_keys = {key for key in requested if key.startswith("port_table[")}
         metadata: Dict[str, Any] = {"device_mac": device_mac, "profile_expanded_ports": plan["profile_expanded_ports"]}
 
@@ -586,7 +609,7 @@ class SwitchManager:
             return verify_write(
                 operation="update",
                 requested=requested,
-                after=self._override_state(device, plan, links_reported=reported),
+                after=self._override_state(device, plan, links_reported=reported, absent=absent_keys),
             ).success
 
         try:
@@ -607,7 +630,7 @@ class SwitchManager:
             )
         reported = self._reports_links(settled.value, before, plan)
         earlier = self._override_state(before, plan)
-        after = self._override_state(settled.value, plan, links_reported=reported)
+        after = self._override_state(settled.value, plan, links_reported=reported, absent=absent_keys)
         # A switch can report the old speed once more after it applied the change, so another speed is no verdict.
         running = {key: after.pop(key) for key in link_keys if key in after and after[key] != requested[key]}
         result = verify_write(

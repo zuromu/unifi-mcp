@@ -404,6 +404,56 @@ async def test_a_write_that_only_clears_a_setting_is_not_reported_as_changing_no
 
 
 @pytest.mark.asyncio
+async def test_a_replaced_entry_reports_the_keys_it_removed():
+    """One entry replaces the port's override, so the keys left out are gone and named in the result."""
+    manager, _, device, _ = _controller()
+    device["port_overrides"][1] = {
+        "port_idx": 2,
+        "name": "AP",
+        "portconf_id": "trunk",
+        "setting_preference": "manual",
+    }
+
+    result = await manager.set_port_overrides(SWITCH_MAC, [{"port_idx": 2, "portconf_id": "trunk"}])
+
+    assert result.success is True
+    assert "port_overrides[2].name" in result.persisted_fields
+    assert "port_overrides[2].setting_preference" in result.persisted_fields
+    assert result.resource is not None
+    assert result.resource["port_overrides"] == [{"port_idx": 2, "portconf_id": "trunk"}]
+
+
+@pytest.mark.asyncio
+async def test_a_replaced_entry_waits_for_the_controller_to_apply_it():
+    """The first read after the write can still be the old record; a removal is not confirmed by it."""
+    manager, _, device, sleep = _controller()
+    device["port_overrides"][1] = {"port_idx": 2, "name": "AP", "portconf_id": "trunk"}
+    original_request = manager._connection.request.side_effect
+    reads = {"stale": 0, "snapshot": None}
+
+    async def stale_first_read(api_request):
+        if api_request.method == "put":
+            reads["snapshot"] = deepcopy(device)
+            response = await original_request(api_request)
+            reads["stale"] = 1
+            return response
+        if reads["stale"] and api_request.path.startswith("/stat/device/"):
+            reads["stale"] -= 1
+            return [deepcopy(reads["snapshot"])]
+        return await original_request(api_request)
+
+    manager._connection.request.side_effect = stale_first_read
+
+    result = await manager.set_port_overrides(SWITCH_MAC, [{"port_idx": 2, "portconf_id": "trunk"}])
+
+    assert result.success is True
+    assert "port_overrides[2].name" in result.persisted_fields
+    assert result.resource is not None
+    assert result.resource["port_overrides"] == [{"port_idx": 2, "portconf_id": "trunk"}]
+    sleep.assert_awaited()
+
+
+@pytest.mark.asyncio
 async def test_a_removed_override_still_stored_is_reported():
     manager, _, _, _ = _controller(stored_from=lambda e: e)
     original_request = manager._connection.request.side_effect
