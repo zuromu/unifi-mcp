@@ -404,6 +404,38 @@ async def test_a_write_that_only_clears_a_setting_is_not_reported_as_changing_no
 
 
 @pytest.mark.asyncio
+async def test_a_replaced_override_waits_for_the_removed_keys_and_reports_them():
+    """A sent entry replaces the stored one, so the keys it leaves out are gone: wait for that and say so."""
+    manager, _, device, sleep = _controller()
+    device["port_overrides"][1] = {
+        "port_idx": 2,
+        "name": "Uplink to core",
+        "setting_preference": "manual",
+        "portconf_id": "trunk",
+    }
+    stale_record = deepcopy(device)
+    original_request = manager._connection.request.side_effect
+    pending = {"stale": False}
+
+    async def stale_first_read(api_request):
+        if api_request.method == "put":
+            pending["stale"] = True
+        if pending["stale"] and api_request.method == "get" and api_request.path.startswith("/stat/device/"):
+            pending["stale"] = False
+            return [deepcopy(stale_record)]  # the record from before the controller applied the write
+        return await original_request(api_request)
+
+    manager._connection.request.side_effect = stale_first_read
+
+    result = await manager.set_port_overrides(SWITCH_MAC, [{"port_idx": 2, "portconf_id": "trunk"}])
+
+    assert result.success is True
+    assert sleep.await_count == 1
+    assert result.resource["port_overrides"] == [{"port_idx": 2, "portconf_id": "trunk"}]
+    assert {"port_overrides[2].name", "port_overrides[2].setting_preference"} <= set(result.persisted_fields)
+
+
+@pytest.mark.asyncio
 async def test_a_removed_override_still_stored_is_reported():
     manager, _, _, _ = _controller(stored_from=lambda e: e)
     original_request = manager._connection.request.side_effect

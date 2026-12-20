@@ -518,8 +518,16 @@ class SwitchManager:
     def _requested_state(plan: Dict[str, Any]) -> Dict[str, Any]:
         """What :meth:`_override_state` reads once the write has fully applied."""
         requested: Dict[str, Any] = {f"port_overrides[{port}]": _REMOVED for port in plan["removed_ports"]}
+        stored = {e.get("port_idx"): e for e in plan["current"] if isinstance(e, dict)}
         for port, entry in _written_entries(plan).items():
-            requested |= {f"port_overrides[{port}].{k}": v for k, v in entry.items() if k != "port_idx"}
+            sent = {k: v for k, v in entry.items() if k != "port_idx"}
+            requested |= {f"port_overrides[{port}].{k}": v for k, v in sent.items()}
+            # A sent entry replaces the stored one, so a stored key it leaves out must be gone.
+            requested |= {
+                f"port_overrides[{port}].{k}": _REMOVED
+                for k in stored.get(port, {})
+                if k != "port_idx" and k not in sent
+            }
             pinned = _pinned_link(entry)
             if pinned is not None and pinned[0] is not None:
                 requested[f"port_table[{port}].speed"] = pinned[0]
@@ -557,16 +565,24 @@ class SwitchManager:
         ``port_overrides[<port>]`` (``removed``/``present``) for a removed
         port, and ``port_table[<port>].speed`` for a port whose link is up,
         left out when the port table is not the switch's report
-        (:meth:`_reports_links`).
+        (:meth:`_reports_links`). A key the write replaced away is reported
+        as ``removed``, like a removed port.
         """
         device = device or {}
         stored = {e.get("port_idx"): e for e in device.get("port_overrides") or [] if isinstance(e, dict)}
+        replaced = {e.get("port_idx"): e for e in plan["current"] if isinstance(e, dict)}
         links = {e.get("port_idx"): e for e in device.get("port_table") or [] if isinstance(e, dict)}
         state: Dict[str, Any] = {
             f"port_overrides[{port}]": _PRESENT if port in stored else _REMOVED for port in plan["removed_ports"]
         }
         for port in _written_entries(plan):
-            state |= {f"port_overrides[{port}].{key}": value for key, value in stored.get(port, {}).items()}
+            entry = stored.get(port, {})
+            state |= {f"port_overrides[{port}].{key}": value for key, value in entry.items()}
+            state |= {
+                f"port_overrides[{port}].{key}": _REMOVED
+                for key in replaced.get(port, {})
+                if key != "port_idx" and key not in entry
+            }
             link = links.get(port, {})
             if links_reported and link.get("up") and "speed" in link:
                 state[f"port_table[{port}].speed"] = link["speed"]
