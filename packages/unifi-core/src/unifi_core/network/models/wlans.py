@@ -92,6 +92,10 @@ class Wlan(CoreModel):
         default=None,
         description="Security protocol: open, wpa-psk, wpa2-psk, wpa3, wpapsk, wep",
     )
+    wpa_mode: Optional[str] = Field(
+        default=None,
+        description="WPA version mode reported by the controller (for example, wpa2 or wpa3)",
+    )
     x_passphrase: Optional[str] = Field(
         default=None,
         description="WPA passphrase (required when security is not 'open')",
@@ -322,6 +326,7 @@ def from_controller(raw: Any) -> Wlan:
         site_id=_get(raw, "site_id"),
         name=_get(raw, "name"),
         security=_get(raw, "security"),
+        wpa_mode=_get(raw, "wpa_mode"),
         x_passphrase=_get(raw, "x_passphrase"),
         enabled=_get(raw, "enabled"),
         hide_ssid=_get(raw, "hide_ssid"),

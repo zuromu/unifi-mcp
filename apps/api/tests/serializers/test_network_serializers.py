@@ -194,6 +194,14 @@ def test_wlan_projection_redacts_passphrase() -> None:
     assert out["x_passphrase"] == REDACTED
 
 
+def test_wlan_projection_maps_wpa_mode() -> None:
+    from unifi_api.graphql.types.network.wlan import Wlan
+
+    out = Wlan.from_manager_output({"_id": "wlan1", "name": "MyWiFi", "enabled": True, "wpa_mode": "wpa2"}).to_dict()
+
+    assert out["wpa_mode"] == "wpa2"
+
+
 @pytest.mark.parametrize("setting_preference", ["auto", "manual"])
 def test_wlan_projection_maps_setting_preference(setting_preference: str) -> None:
     from unifi_api.graphql.types.network.wlan import Wlan

@@ -394,6 +394,43 @@ class TestRoamingFields:
         assert payload["roaming_assistant_6e_rssi"] == -70
 
 
+class TestWpaMode:
+    """The controller's WPA version field.
+
+    ``security`` is ``wpapsk`` for WPA2 and WPA3 alike; ``wpa_mode`` is the
+    field that selects the version. Without it on the model, create and update
+    both rejected the field as unknown and a newly created WLAN could end up
+    with no mode stored.
+    """
+
+    def test_wpa_mode_is_mutable(self) -> None:
+        assert "wpa_mode" in MUTABLE_FIELDS
+        assert "wpa_mode" not in READ_ONLY_FIELDS
+
+    def test_from_controller_reads_wpa_mode(self) -> None:
+        assert from_controller({"_id": "wlan-wpa", "wpa_mode": "wpa2"}).wpa_mode == "wpa2"
+
+    def test_validate_create_accepts_wpa_mode(self) -> None:
+        payload = validate_create(
+            {
+                "name": "SSID",
+                "security": "wpapsk",
+                "x_passphrase": "wifi-secret",
+                "wpa_mode": "wpa2",
+            }
+        )
+        assert payload["wpa_mode"] == "wpa2"
+
+    def test_validate_update_accepts_wpa_mode(self) -> None:
+        update = {
+            "wpa_mode": "wpa2",
+            "wpa3_support": False,
+            "wpa3_transition": False,
+            "pmf_mode": "disabled",
+        }
+        assert validate_update(update) == update
+
+
 class TestMulticastEnhance:
     """Multicast Enhancement is aliased: the controller field is ``mcastenhance_enabled``.
 

@@ -917,8 +917,8 @@ async def get_wlan_details(
     "Basic: name (str), security ('open'/'wpapsk'/'wpa2-psk'), x_passphrase (str), "
     "enabled (bool), hide_ssid (bool), guest_policy (controller-dependent bool; may be reported as dropped), "
     "usergroup_id (str), networkconf_id (str). "
-    "Security: wpa3_support (bool), wpa3_transition (bool), pmf_mode ('disabled'/'optional'/'required'), "
-    "fast_roaming_enabled (bool), group_rekey (int seconds, 0=disabled). "
+    "Security: wpa_mode ('wpa2'/'wpa3'), wpa3_support (bool), wpa3_transition (bool), "
+    "pmf_mode ('disabled'/'optional'/'required'), fast_roaming_enabled (bool), group_rekey (int seconds, 0=disabled). "
     "Roaming: rrm_enabled (bool, 802.11k neighbour reports), "
     "roaming_assistant_na_enabled (bool), roaming_assistant_na_rssi (int dBm, 5GHz kick threshold e.g. -77), "
     "roaming_assistant_6e_enabled (bool), roaming_assistant_6e_rssi (int dBm, 6GHz kick threshold e.g. -88). "
@@ -1053,7 +1053,7 @@ async def create_wlan(
     wlan_data: Annotated[
         Dict[str, Any],
         Field(
-            description="WLAN configuration dict. Required: name (SSID string), security ('open'/'wpa-psk'/'wpa2-psk'). Required if security != 'open': x_passphrase (password). Optional: enabled (bool, default true), hide_ssid (bool), guest_policy (controller-dependent; current versions may silently ignore it and report it as dropped), usergroup_id, networkconf_id (network to associate). Roaming: rrm_enabled (bool, 802.11k neighbour reports), roaming_assistant_na_enabled (bool), roaming_assistant_na_rssi (int dBm, 5GHz kick threshold e.g. -77), roaming_assistant_6e_enabled (bool), roaming_assistant_6e_rssi (int dBm, 6GHz kick threshold e.g. -88). Scheduling: schedule_enabled (bool), schedule_reversed (bool), schedule (list[str]), schedule_with_duration (list of objects with duration_minutes, optional name, start_days_of_week, start_hour, start_minute)"
+            description="WLAN configuration dict. Required: name (SSID string), security ('open'/'wpa-psk'/'wpa2-psk'). Required if security != 'open': x_passphrase (password). Optional: enabled (bool, default true), hide_ssid (bool), guest_policy (controller-dependent; current versions may silently ignore it and report it as dropped), usergroup_id, networkconf_id (network to associate). Security: wpa_mode ('wpa2'/'wpa3'; set it for 'wpapsk' WLANs so the controller stores the WPA version), wpa3_support (bool), wpa3_transition (bool), pmf_mode ('disabled'/'optional'/'required'). Roaming: rrm_enabled (bool, 802.11k neighbour reports), roaming_assistant_na_enabled (bool), roaming_assistant_na_rssi (int dBm, 5GHz kick threshold e.g. -77), roaming_assistant_6e_enabled (bool), roaming_assistant_6e_rssi (int dBm, 6GHz kick threshold e.g. -88). Scheduling: schedule_enabled (bool), schedule_reversed (bool), schedule (list[str]), schedule_with_duration (list of objects with duration_minutes, optional name, start_days_of_week, start_hour, start_minute)"
         ),
     ],
     confirm: Annotated[
@@ -1080,6 +1080,7 @@ async def create_wlan(
     - guest_policy (boolean): Controller-dependent legacy flag. Current versions may silently ignore it; confirmed writes report it as dropped. Use firewall zones/policies for guest isolation.
     - usergroup_id (string): User group ID (default: default group)
     - networkconf_id (string): Network configuration ID to associate with (default: default LAN)
+    - wpa_mode (string): WPA version mode, for example "wpa2" or "wpa3"
     - rrm_enabled (boolean): Enable 802.11k Radio Resource Management (neighbour reports)
     - roaming_assistant_na_enabled (boolean): Enable the 5GHz roaming assistant
     - roaming_assistant_na_rssi (integer): 5GHz roaming assistant RSSI threshold in dBm (e.g. -77)

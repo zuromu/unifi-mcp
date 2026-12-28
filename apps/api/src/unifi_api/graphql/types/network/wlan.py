@@ -56,6 +56,7 @@ class Wlan:
     setting_preference: str | None
     enabled: bool | None
     security: str | None
+    wpa_mode: str | None
     network_id: str | None
     hide_ssid: bool | None
     vlan_id: int | None
@@ -128,6 +129,7 @@ class Wlan:
             setting_preference=raw.get("setting_preference"),
             enabled=raw.get("enabled") if raw.get("source_api") == "integration" else bool(raw.get("enabled", False)),
             security=raw.get("security"),
+            wpa_mode=raw.get("wpa_mode"),
             network_id=raw.get("networkconf_id") or raw.get("network_id"),
             hide_ssid=raw.get("hide_ssid"),
             vlan_id=raw.get("vlan") or raw.get("vlan_id"),

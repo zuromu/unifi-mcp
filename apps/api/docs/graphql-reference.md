@@ -4756,6 +4756,7 @@ type Wlan {
   settingPreference: String
   enabled: Boolean
   security: String
+  wpaMode: String
   networkId: String
   hideSsid: Boolean
   vlanId: Int

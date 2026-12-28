@@ -626,6 +626,7 @@ class TestCreateWlanFieldsReachManager:
         [
             ({"networkconf_id": "net-abc"}, {"networkconf_id": "net-abc"}),
             ({"network_id": "net-abc"}, {"networkconf_id": "net-abc"}),
+            ({"wpa_mode": "wpa2"}, {"wpa_mode": "wpa2"}),
             (
                 # rrm_enabled False and the negative RSSIs are deliberate: a
                 # truthiness filter anywhere on this path would silently eat them.
@@ -645,7 +646,7 @@ class TestCreateWlanFieldsReachManager:
                 },
             ),
         ],
-        ids=["networkconf_id", "network_id_model_name", "roaming_fields"],
+        ids=["networkconf_id", "network_id_model_name", "wpa_mode", "roaming_fields"],
     )
     async def test_fields_reach_the_manager(self, extra, expected):
         created = {"_id": "w99", "name": "HomeSSID"}
@@ -713,6 +714,23 @@ class TestUpdateWlanNetworkconfId:
         assert "preview" in result
         assert result["preview"]["proposed"]["networkconf_id"] == "new-net"
         mock_mgr.update_wlan.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_update_wlan_preview_accepts_wpa_mode():
+    current_wlan = {"_id": "w1", "name": "SSID", "security": "wpapsk"}
+    with patch("unifi_network_mcp.tools.network.network_manager") as mock_mgr:
+        mock_mgr.get_wlan_details = AsyncMock(return_value=current_wlan)
+        mock_mgr.update_wlan = AsyncMock()
+        mock_mgr._connection.site = "default"
+
+        from unifi_network_mcp.tools.network import update_wlan
+
+        result = await update_wlan("w1", {"wpa_mode": "wpa2"}, confirm=False)
+
+    assert "preview" in result
+    assert result["preview"]["proposed"]["wpa_mode"] == "wpa2"
+    mock_mgr.update_wlan.assert_not_called()
 
 
 @pytest.mark.asyncio
